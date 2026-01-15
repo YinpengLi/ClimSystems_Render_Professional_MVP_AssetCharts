@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>ClimSystems MVP</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <style>
+    :root{
+      --brand:#3d3a7a;
+      --bg:#eaf2dd;
+      --card:#ffffff;
+      --border:#d7d7d7;
+      --text:#161616;
+      --muted:#5b5b5b;
+      --shadow:0 8px 26px rgba(0,0,0,.08);
+      --radius:14px;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Segoe UI, Arial, sans-serif;background:var(--bg);color:var(--text);}
+    .topbar{height:54px;background:var(--brand);display:flex;align-items:center;justify-content:space-between;padding:0 16px;color:#fff;}
+    .topbar .title{font-weight:800;letter-spacing:.2px}
+    .topbar .meta{font-size:12px;opacity:.9}
+    .layout{display:grid;grid-template-columns:64px 380px 1fr;grid-template-rows:calc(100vh - 54px);height:calc(100vh - 54px);}
+    .nav{background:var(--brand);padding-top:18px}
+    .nav .pill{width:34px;height:34px;border-radius:10px;background:#fff;margin:12px auto;opacity:.93}
+    .panel{padding:14px;overflow:auto}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px;box-shadow:var(--shadow);margin-bottom:12px;}
+    .card h3{margin:0 0 10px 0;font-size:13px}
+    label{display:block;font-size:12px;color:var(--muted);margin-top:8px}
+    select,input,button{width:100%;padding:9px;border-radius:12px;border:1px solid var(--border);font-size:13px;background:#fff;}
+    button{cursor:pointer;background:var(--brand);color:#fff;border:none;font-weight:700;}
+    button.secondary{background:#fff;color:var(--brand);border:1px solid var(--brand);}
+    .tabs{display:flex;gap:8px;flex-wrap:wrap}
+    .tab{padding:8px 10px;border-radius:999px;border:1px solid var(--border);background:#fff;font-size:12px;cursor:pointer;}
+    .tab.active{background:var(--brand);color:#fff;border-color:var(--brand);}
+    .main{display:grid;grid-template-rows:56% 44%;gap:10px;padding:10px}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    #map{height:100%;width:100%}
+    .kpi{display:grid;grid-template-columns:repeat(4, 1fr);gap:10px}
+    .k{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:10px}
+    .k .v{font-size:18px;font-weight:900;margin-top:6px}
+    .small{font-size:11px;color:var(--muted)}
+    .table{max-height:250px;overflow:auto;border:1px solid var(--border);border-radius:12px}
+    table{width:100%;border-collapse:collapse;background:#fff}
+    th,td{padding:8px;border-bottom:1px solid #eee;font-size:12px;text-align:left}
+    th{position:sticky;top:0;background:#fafafa}
+    .insight{white-space:pre-wrap;line-height:1.35;font-size:13px}
+    .btnrow{display:flex;gap:10px}
+    .btnrow button{flex:1}
+    .notice{font-size:12px;color:var(--muted);line-height:1.3}
+    a{color:var(--brand);text-decoration:none}
+  </style>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.plot.ly/plotly-2.33.0.min.js"></script>
+</head>
+<body>
+  <div class="topbar">
+    <div class="title">ClimSystems MVP</div>
+    <div class="meta">Render-ready • Real office dataset • Upload + mock scoring • <a href="/health" style="color:#fff;text-decoration:underline;">health</a></div>
+  </div>
+
+  <div class="layout">
+    <div class="nav">
+      <div class="pill"></div><div class="pill"></div><div class="pill"></div>
+    </div>
+
+    <div class="panel">
+      <div class="card">
+        <h3>Workspace</h3>
+        <div class="tabs" id="tabs">
+          <div class="tab active" data-tab="office">Office (Real Data)</div>
+          <div class="tab" data-tab="uploads">Uploads (KMZ / Line)</div>
+          <div class="tab" data-tab="asset">Asset (Site)</div>
+          <div class="tab" data-tab="portfolio">Portfolio (Excel)</div>
+        </div>
+      </div>
+
+      <div class="card" id="officeFilters">
+        <h3>Filters</h3>
+        <label>Peril</label><select id="peril"></select>
+        <label>Indicator</label><select id="indicator"></select>
+        <label>Scenario</label><select id="scenario"></select>
+        <label>Year</label><select id="year"></select>
+        <label>Percentile</label><select id="pct"></select>
+        <label>State (optional)</label><select id="state"></select>
+        <div style="height:10px"></div>
+        <div class="btnrow">
+          <button id="loadOffice">Load</button>
+          <button class="secondary" id="exportOffice">Export CSV</button>
+        </div>
+        <div style="height:10px"></div>
+        <div class="notice">
+          Office uses your real ClimSystems CSV. Upload pages use deterministic mock values until connected to production APIs.
+        </div>
+      </div>
+
+      <div class="card" id="assetFilters" style="display:none;">
+        <h3>Asset (Site) View</h3>
+        <label>Peril</label><select id="a_peril"></select>
+        <label>Scenario</label><select id="a_scenario"></select>
+        <label>Percentile</label><select id="a_pct"></select>
+        <label>Asset / Site</label><select id="a_asset"></select>
+        <label>Indicator (time-series)</label><select id="a_indicator"></select>
+        <label>Compare Year (snapshot + spider)</label><select id="a_year"></select>
+        <div style="height:10px"></div>
+        <div class="btnrow">
+          <button id="loadAsset">Load Asset</button>
+          <button class="secondary" id="refreshAssets">Refresh Assets</button>
+        </div>
+        <div style="height:10px"></div>
+        <div class="notice">
+          This view uses your real Office dataset to show: (1) indicator time-series across years, (2) indicator snapshot for a selected year, (3) spider chart comparing 2005 baseline vs selected year.
+        </div>
+      </div>
+
+      <div class="card" id="uploadPanel" style="display:none;">
+        <h3>Upload Geometry</h3>
+        <label>KMZ (site)</label>
+        <input type="file" id="kmzFile" accept=".kmz"/>
+        <div style="height:8px"></div>
+        <button class="secondary" id="uploadKmz">Upload KMZ</button>
+
+        <div style="height:14px"></div>
+        <label>Line ZIP (shapefile)</label>
+        <input type="file" id="lineZipFile" accept=".zip"/>
+        <div style="height:8px"></div>
+        <button class="secondary" id="uploadLine">Upload Line ZIP</button>
+
+        <div style="height:14px"></div>
+        <div class="btnrow">
+          <button id="refreshUploads">Refresh</button>
+          <button class="secondary" id="loadUpload">Load + Score</button>
+        </div>
+        <div style="height:10px"></div>
+        <label>Uploaded items</label>
+        <select id="uploadSelect"></select>
+        <div style="height:10px"></div>
+        <div class="notice">KMZ and shapefile parsing is pure Python for reliable deployment on Render.</div>
+      </div>
+
+      <div class="card" id="portfolioPanel" style="display:none;">
+        <h3>Portfolio Preview</h3>
+        <div class="btnrow">
+          <button id="loadPortfolio">Load Preview</button>
+          <button class="secondary" onclick="window.open('/api/portfolio/preview?limit=10','_blank')">API</button>
+        </div>
+        <div style="height:10px"></div>
+        <div class="notice">Preview reads the packaged reference Excel.</div>
+      </div>
+
+      <div class="card">
+        <h3>Insights (facts-only)</h3>
+        <button class="secondary" id="genInsight">Generate insight</button>
+        <div style="height:10px"></div>
+        <div class="insight" id="insightText">Load data first, then generate an insight.</div>
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="row">
+        <div class="card" style="padding:0;overflow:hidden;">
+          <div id="map"></div>
+        </div>
+        <div class="card">
+          <h3>KPIs</h3>
+          <div class="kpi">
+            <div class="k"><div class="small">Count</div><div class="v" id="k_count">–</div></div>
+            <div class="k"><div class="small">Mean</div><div class="v" id="k_mean">–</div></div>
+            <div class="k"><div class="small">P50</div><div class="v" id="k_p50">–</div></div>
+            <div class="k"><div class="small">Max</div><div class="v" id="k_max">–</div></div>
+          </div>
+          <div style="height:10px"></div>
+          <h3 id="chartTitle">Distribution</h3>
+          <div id="ts" style="height:210px;"></div>
+          <div style="height:10px"></div>
+          <div id="radar" style="height:250px;"></div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="card">
+          <h3 id="tableTitle">Top Assets / Hotspots</h3>
+          <div class="table">
+            <table id="topTable">
+              <thead><tr><th>Name</th><th>State</th><th>Value</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="small" style="margin-top:8px" id="hotspotNote"></div>
+        </div>
+        <div class="card" id="portfolioTableCard" style="display:none;">
+          <h3>Portfolio Table</h3>
+          <div class="table" style="max-height:250px">
+            <table id="portfolioTable"><thead></thead><tbody></tbody></table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+let map = L.map('map').setView([-25.5, 134.0], 4);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+let layerGroup = L.layerGroup().addTo(map);
+
+function clearMap(){ layerGroup.clearLayers(); }
+function colorForValue(v){
+  if (v == null || isNaN(v)) return '#888';
+  if (v < 0.5) return '#2ca25f';
+  if (v < 1.0) return '#99d8c9';
+  if (v < 1.5) return '#fee391';
+  if (v < 2.0) return '#fe9929';
+  return '#de2d26';
+}
+async function getJSON(url){ const r = await fetch(url); if(!r.ok) throw new Error(await r.text()); return await r.json(); }
+
+function setKPIs(s){
+  if(!s || !('count' in s) || s.count===0){ ['k_count','k_mean','k_p50','k_max'].forEach(id=>document.getElementById(id).innerText='–'); return; }
+  document.getElementById('k_count').innerText = s.count;
+  document.getElementById('k_mean').innerText = (s.mean ?? 0).toFixed(3);
+  document.getElementById('k_p50').innerText  = (s.p50 ?? 0).toFixed(3);
+  document.getElementById('k_max').innerText  = (s.max ?? 0).toFixed(3);
+}
+function renderTopTable(rows){
+  const tbody = document.querySelector('#topTable tbody');
+  tbody.innerHTML='';
+  rows.forEach(r=>{
+    const name = r.Store_Name || r.store_name || r["Store_Name"] || r["segment_id"] || '—';
+    const st = r.State || r.state || r["State"] || '';
+    const val = (r.Value ?? r.value);
+    const v = (val==null) ? NaN : +val;
+    const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${name}</td><td>${st}</td><td>${isNaN(v)?'—':v.toFixed(3)}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+function plotHist(values){
+  const trace = { x: values, type:'histogram' };
+  const layout = { margin:{l:40,r:10,t:10,b:40}, xaxis:{title:'Value'}, yaxis:{title:'Count'} };
+  Plotly.newPlot('ts', [trace], layout, {displayModeBar:false});
+  Plotly.newPlot('radar', [], {margin:{l:20,r:20,t:10,b:10}}, {displayModeBar:false});
+}
+
+async function initOfficeFilters(){
+  const f = await getJSON('/api/office/filters');
+  function fill(sel, arr, all=false){
+    sel.innerHTML='';
+    if(all){ const o=document.createElement('option'); o.value=''; o.text='All'; sel.appendChild(o); }
+    arr.forEach(v=>{ const o=document.createElement('option'); o.value=v; o.text=v; sel.appendChild(o); });
+  }
+  fill(document.getElementById('peril'), f.perils);
+  fill(document.getElementById('indicator'), f.indicators);
+  fill(document.getElementById('scenario'), f.scenarios);
+  fill(document.getElementById('year'), f.years);
+  fill(document.getElementById('pct'), f.percentiles);
+  fill(document.getElementById('state'), f.states, true);
+  window.__unitsByIndicator = f.units_by_indicator || {};
+}
+
+async function loadOffice(){
+  const peril = document.getElementById('peril').value;
+  const indicator = document.getElementById('indicator').value;
+  const scenario = document.getElementById('scenario').value;
+  const year = document.getElementById('year').value;
+  const pct = document.getElementById('pct').value;
+  const state = document.getElementById('state').value;
+  const stateQ = state ? `&state=${encodeURIComponent(state)}` : '';
+  const unit = (window.__unitsByIndicator || {})[indicator] || '';
+
+  const summary = await getJSON(`/api/office/summary?indicator=${encodeURIComponent(indicator)}&peril=${encodeURIComponent(peril)}&year=${year}&percentile=${pct}&scenario=${scenario}${stateQ}`);
+  setKPIs(summary);
+
+  const geo = await getJSON(`/api/office/points?indicator=${encodeURIComponent(indicator)}&peril=${encodeURIComponent(peril)}&year=${year}&percentile=${pct}&scenario=${scenario}${stateQ}`);
+  const top = await getJSON(`/api/office/top_assets?indicator=${encodeURIComponent(indicator)}&peril=${encodeURIComponent(peril)}&year=${year}&percentile=${pct}&scenario=${scenario}&n=15${stateQ}`);
+
+  clearMap();
+  let vals=[];
+  let bounds=[];
+  geo.features.forEach(f=>{
+    const v = f.properties.value;
+    if (typeof v === 'number') vals.push(v);
+    const [lon,lat] = f.geometry.coordinates;
+    bounds.push([lat,lon]);
+    const marker = L.circleMarker([lat,lon], {radius:6, color:colorForValue(v), fillColor:colorForValue(v), fillOpacity:0.9, weight:2});
+    marker.bindPopup(`<b>${f.properties.store_name}</b><br/>${f.properties.address}<br/><b>Value:</b> ${(v==null?'—':v.toFixed(3))} ${unit}`);
+    marker.addTo(layerGroup);
+  });
+  if(bounds.length>0){ map.fitBounds(bounds, {padding:[20,20]}); }
+  renderTopTable(top);
+  plotHist(vals);
+  document.getElementById('chartTitle').innerText = 'Distribution';
+  document.getElementById('tableTitle').innerText = 'Top Assets / Hotspots';
+  document.getElementById('hotspotNote').innerText = unit ? `Unit: ${unit}` : '';
+
+  window.__last = { mode:'office', summary, indicator, peril, year:+year, scenario:+scenario, percentile:+pct, unit };
+  document.getElementById('portfolioTableCard').style.display='none';
+}
+
+async function exportOffice(){
+  const peril = document.getElementById('peril').value;
+  const indicator = document.getElementById('indicator').value;
+  const scenario = document.getElementById('scenario').value;
+  const year = document.getElementById('year').value;
+  const pct = document.getElementById('pct').value;
+  const state = document.getElementById('state').value;
+  const stateQ = state ? `&state=${encodeURIComponent(state)}` : '';
+  window.location.href = `/api/office/export_csv?indicator=${encodeURIComponent(indicator)}&peril=${encodeURIComponent(peril)}&year=${year}&percentile=${pct}&scenario=${scenario}${stateQ}`;
+}
+
+async function refreshUploads(){
+  const r = await getJSON('/api/uploads');
+  const sel = document.getElementById('uploadSelect');
+  sel.innerHTML='';
+  (r.uploads || []).forEach(u=>{ const o=document.createElement('option'); o.value=u; o.text=u; sel.appendChild(o); });
+}
+
+async function uploadFile(endpoint, fileInputId){
+  const fi=document.getElementById(fileInputId);
+  if(!fi.files || fi.files.length===0){ alert('Select a file first.'); return; }
+  const fd=new FormData(); fd.append('file', fi.files[0]);
+  const r=await fetch(endpoint,{method:'POST', body:fd});
+  if(!r.ok){ alert(await r.text()); return; }
+  const j=await r.json();
+  alert(`Uploaded: ${JSON.stringify(j)}`);
+  await refreshUploads();
+}
+
+async function loadUploadAndScore(){
+  const uploadName = document.getElementById('uploadSelect').value;
+  if(!uploadName){ alert('No upload selected.'); return; }
+
+  const peril = document.getElementById('peril').value || 'Heat';
+  const indicator = document.getElementById('indicator').value || 'Air_Heatwave_Days';
+  const scenario = document.getElementById('scenario').value || '119';
+  const year = document.getElementById('year').value || '2050';
+  const pct = document.getElementById('pct').value || '50';
+
+  const scored = await getJSON(`/api/mock/geom_scores?upload_name=${encodeURIComponent(uploadName)}&indicator=${encodeURIComponent(indicator)}&peril=${encodeURIComponent(peril)}&year=${year}&percentile=${pct}&scenario=${encodeURIComponent(scenario)}`);
+
+  clearMap();
+  let bounds=[], vals=[];
+  scored.features.forEach(f=>{
+    const v=f.properties.value; if (typeof v==='number') vals.push(v);
+    const gt=f.geometry.type;
+    if(gt==='Point'){
+      const [lon,lat]=f.geometry.coordinates;
+      bounds.push([lat,lon]);
+      L.circleMarker([lat,lon], {radius:7, color:colorForValue(v), fillColor:colorForValue(v), fillOpacity:0.9, weight:2})
+        .bindPopup(`<b>${f.properties.name || 'Point'}</b><br/><b>Value:</b> ${v.toFixed(3)}`)
+        .addTo(layerGroup);
+    } else if(gt==='LineString'){
+      const latlngs=f.geometry.coordinates.map(c=>[c[1],c[0]]);
+      latlngs.forEach(ll=>bounds.push(ll));
+      L.polyline(latlngs, {color:colorForValue(v), weight:5, opacity:0.9})
+        .bindPopup(`<b>${f.properties.segment_id || f.properties.LID || 'Segment'}</b><br/><b>Value:</b> ${v.toFixed(3)}<br/><span class="small">Len(km est): ${(+(f.properties.segment_length_km_est||0)).toFixed(2)}</span>`)
+        .addTo(layerGroup);
+    } else if(gt==='Polygon'){
+      const latlngs=f.geometry.coordinates[0].map(c=>[c[1],c[0]]);
+      latlngs.forEach(ll=>bounds.push(ll));
+      L.polygon(latlngs, {color:colorForValue(v), weight:2, fillColor:colorForValue(v), fillOpacity:0.35})
+        .bindPopup(`<b>${f.properties.name || 'Polygon'}</b><br/><b>Value:</b> ${v.toFixed(3)}`)
+        .addTo(layerGroup);
+    }
+  });
+  if(bounds.length>0){ map.fitBounds(bounds, {padding:[20,20]}); }
+  plotHist(vals);
+  document.getElementById('chartTitle').innerText = 'Distribution';
+  document.getElementById('tableTitle').innerText = 'Top Assets / Hotspots';
+
+  if(uploadName.startsWith('line_')){
+    const roll = await getJSON(`/api/mock/linear_rollup?upload_name=${encodeURIComponent(uploadName)}&indicator=${encodeURIComponent(indicator)}&year=${year}&percentile=${pct}&scenario=${encodeURIComponent(scenario)}`);
+    renderTopTable((roll.top_segments||[]).map(s=>({segment_id:s.segment_id, value:s.value, State:'', Store_Name:(s.segment_id||'Segment'), Value:s.value})));
+    document.getElementById('hotspotNote').innerText = `Line rollup (mock): length-weighted value ${(+roll.length_weighted_value).toFixed(3)} • total length (est) ${(+(roll.length_km_total_est||0)).toFixed(1)} km`;
+    window.__last = { mode:'linear', rollup: roll };
+  } else {
+    document.getElementById('hotspotNote').innerText = `Uploaded features: ${scored.features.length}`;
+    window.__last = { mode:'geom', values: vals };
+  }
+  document.getElementById('portfolioTableCard').style.display='none';
+}
+
+async function loadPortfolio(){
+  const p = await getJSON('/api/portfolio/preview?limit=40');
+  const table = document.getElementById('portfolioTable');
+  const thead = table.querySelector('thead');
+  const tbody = table.querySelector('tbody');
+  thead.innerHTML=''; tbody.innerHTML='';
+  const cols = (p.columns || []).slice(0,6);
+  const trh=document.createElement('tr');
+  cols.forEach(c=>{ const th=document.createElement('th'); th.innerText=c; trh.appendChild(th); });
+  thead.appendChild(trh);
+  (p.rows || []).forEach(r=>{
+    const tr=document.createElement('tr');
+    cols.forEach(c=>{ const td=document.createElement('td'); td.innerText = (r[c] ?? ''); tr.appendChild(td); });
+    tbody.appendChild(tr);
+  });
+  document.getElementById('portfolioTableCard').style.display='block';
+  clearMap(); map.setView([20,0], 2);
+  Plotly.newPlot('ts', [{x:[0],type:'histogram'}], {margin:{l:40,r:10,t:10,b:40}}, {displayModeBar:false});
+  Plotly.newPlot('radar', [], {margin:{l:20,r:20,t:10,b:10}}, {displayModeBar:false});
+  document.getElementById('hotspotNote').innerText = `Portfolio rows: ${p.count}`;
+  window.__last = { mode:'portfolio' };
+}
+
+async function genInsight(){
+  const last = window.__last || {};
+  const r = await fetch('/api/insights',{method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(last)});
+  const j = await r.json();
+  document.getElementById('insightText').innerText = j.text || '(no insight)';
+}
+
+function setTab(tab){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelector(`.tab[data-tab="${tab}"]`).classList.add('active');
+
+  document.getElementById('officeFilters').style.display = (tab==='office') ? 'block' : 'none';
+  document.getElementById('uploadPanel').style.display  = (tab==='uploads') ? 'block' : 'none';
+  document.getElementById('assetFilters').style.display = (tab==='asset') ? 'block' : 'none';
+  document.getElementById('portfolioPanel').style.display  = (tab==='portfolio') ? 'block' : 'none';
+
+  if(tab==='uploads'){ refreshUploads(); }
+  if(tab==='asset'){ initAssetFilters(); }
+}
+
+document.getElementById('tabs').addEventListener('click', (e)=>{
+  const t = e.target.closest('.tab'); if(!t) return;
+  setTab(t.dataset.tab);
+});
+
+
+
+// -------- Asset (site) view --------
+async function initAssetFilters(){
+  // reuse office filter lists
+  const f = await getJSON('/api/office/filters');
+  function fill(sel, arr){ sel.innerHTML=''; arr.forEach(v=>{ const o=document.createElement('option'); o.value=v; o.text=v; sel.appendChild(o); }); }
+  fill(document.getElementById('a_peril'), f.perils);
+  fill(document.getElementById('a_scenario'), f.scenarios);
+  fill(document.getElementById('a_pct'), f.percentiles);
+  fill(document.getElementById('a_year'), f.years);
+  fill(document.getElementById('a_indicator'), f.indicators);
+  await refreshAssetList();
+}
+
+async function refreshAssetList(){
+  const peril = document.getElementById('a_peril').value;
+  const scenario = document.getElementById('a_scenario').value;
+  const pct = document.getElementById('a_pct').value;
+  const assets = await getJSON(`/api/office/assets?peril=${encodeURIComponent(peril)}&scenario=${scenario}&percentile=${pct}`);
+  const sel = document.getElementById('a_asset');
+  sel.innerHTML='';
+  assets.forEach(a=>{
+    const o=document.createElement('option');
+    o.value=a.Store_No;
+    o.text = `${a.Store_No} — ${a.Store_Name} (${a.State})`;
+    sel.appendChild(o);
+  });
+}
+
+async function loadAssetView(){
+  const peril = document.getElementById('a_peril').value;
+  const scenario = document.getElementById('a_scenario').value;
+  const pct = document.getElementById('a_pct').value;
+  const storeNo = document.getElementById('a_asset').value;
+  const indicator = document.getElementById('a_indicator').value;
+  const year = document.getElementById('a_year').value;
+
+  const ts = await getJSON(`/api/office/asset_timeseries?store_no=${encodeURIComponent(storeNo)}&peril=${encodeURIComponent(peril)}&indicator=${encodeURIComponent(indicator)}&scenario=${scenario}&percentile=${pct}`);
+  const snap = await getJSON(`/api/office/asset_indicator_snapshot?store_no=${encodeURIComponent(storeNo)}&peril=${encodeURIComponent(peril)}&year=${year}&scenario=${scenario}&percentile=${pct}`);
+  const radar = await getJSON(`/api/office/asset_radar?store_no=${encodeURIComponent(storeNo)}&peril=${encodeURIComponent(peril)}&scenario=${scenario}&percentile=${pct}&baseline_year=2005&compare_year=${year}&top_n=12`);
+
+  // Map focus
+  clearMap();
+  if(ts.store && ts.store.Latitude!=null && ts.store.Longitude!=null){
+    const lat=ts.store.Latitude, lon=ts.store.Longitude;
+    map.setView([lat,lon], 13);
+    L.circleMarker([lat,lon], {radius:9, color:'#3d3a7a', fillColor:'#3d3a7a', fillOpacity:0.85, weight:2})
+      .bindPopup(`<b>${ts.store.Store_Name}</b><br/>${ts.store.Address}<br/>${ts.store.State}`)
+      .addTo(layerGroup);
+  }
+
+  // KPI: use snapshot rows
+  const vals = (snap.rows||[]).map(r=>+r.value).filter(v=>!isNaN(v));
+  const mean = vals.length? (vals.reduce((a,b)=>a+b,0)/vals.length): null;
+  const max = vals.length? Math.max(...vals): null;
+  const cur = (snap.rows||[]).find(r=>r.indicator===indicator);
+  setKPIs({count: (snap.rows||[]).length, mean: mean??0, p50: vals.length? percentileValue(vals,0.5):0, max: max??0});
+
+  // Time series line
+  const years = (ts.series||[]).map(d=>d.year);
+  const values = (ts.series||[]).map(d=>d.value);
+  Plotly.newPlot('ts', [{x:years, y:values, mode:'lines+markers', name:indicator}], {margin:{l:45,r:10,t:10,b:40}, xaxis:{title:'Year'}, yaxis:{title: ts.unit || 'Value'}}, {displayModeBar:false});
+
+  // Snapshot bar (top 12)
+  const top = (snap.rows||[]).slice(0,12);
+  renderTopTable(top.map(r=>({Store_Name:r.indicator, State:'', Value:r.value})));
+
+  // Radar chart baseline vs year
+  const labels = radar.labels || [];
+  const b = (radar.baseline||[]).map(v=>v==null?0:v);
+  const c = (radar.compare||[]).map(v=>v==null?0:v);
+  Plotly.newPlot('radar', [
+    {type:'scatterpolar', r:b.concat([b[0]||0]), theta:labels.concat([labels[0]||'']), fill:'toself', name:`${radar.baseline_year}`},
+    {type:'scatterpolar', r:c.concat([c[0]||0]), theta:labels.concat([labels[0]||'']), fill:'toself', name:`${radar.compare_year}`}
+  ], {margin:{l:25,r:25,t:10,b:10}, polar:{radialaxis:{visible:true}}, showlegend:true}, {displayModeBar:false});
+
+  document.getElementById('chartTitle').innerText = `Asset charts — ${storeNo} • ${peril}`;
+  document.getElementById('tableTitle').innerText = `Indicators (Year ${year})`;
+  document.getElementById('hotspotNote').innerText = `Spider chart compares 2005 baseline vs ${year} for the top indicators at this site.`;
+  document.getElementById('portfolioTableCard').style.display='none';
+
+  window.__last = { mode:'asset', store: ts.store, peril, indicator, scenario:+scenario, percentile:+pct, year:+year };
+}
+
+function percentileValue(arr, q){
+  if(!arr.length) return 0;
+  const a=[...arr].sort((x,y)=>x-y);
+  const pos=(a.length-1)*q;
+  const base=Math.floor(pos);
+  const rest=pos-base;
+  if(a[base+1]!==undefined) return a[base]+rest*(a[base+1]-a[base]);
+  return a[base];
+}
+
+document.getElementById('loadOffice').addEventListener('click', loadOffice);
+document.getElementById('exportOffice').addEventListener('click', exportOffice);
+document.getElementById('uploadKmz').addEventListener('click', ()=>uploadFile('/api/upload/kmz','kmzFile'));
+document.getElementById('uploadLine').addEventListener('click', ()=>uploadFile('/api/upload/linezip','lineZipFile'));
+document.getElementById('refreshUploads').addEventListener('click', refreshUploads);
+document.getElementById('loadUpload').addEventListener('click', loadUploadAndScore);
+document.getElementById('loadPortfolio').addEventListener('click', loadPortfolio);
+document.getElementById('genInsight').addEventListener('click', genInsight);
+
+// asset buttons
+document.getElementById('refreshAssets').addEventListener('click', refreshAssetList);
+document.getElementById('loadAsset').addEventListener('click', loadAssetView);
+
+(async ()=>{ await initOfficeFilters(); })();
+</script>
+</body>
+</html>
